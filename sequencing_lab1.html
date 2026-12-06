@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DNA Sequencing Lab 1 · Sickle Cell Gene</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+.sg .lane{flex:0 0 54px}
+.sg .band{height:8px;left:6px;right:6px;box-shadow:0 0 9px 2px currentColor;background:currentColor;cursor:pointer}
+.sg .band::before{content:'';position:absolute;inset:-3px -2px}
+.b-A{color:var(--A)}.b-C{color:var(--C)}.b-G{color:var(--G)}.b-T{color:var(--T)}
+.sg .band.read{outline:2px solid #fff;outline-offset:1px}
+.sg .band.faint{opacity:.55}
+.sg .band.hint{outline:2px dashed #fff}
+.posn{position:absolute;left:-2px;font-size:10px;color:var(--muted);transform:translateY(-50%)}
+.key span{display:inline-block;padding:1px 8px;border-radius:6px;margin-right:6px;font-weight:700;color:#04101a}
+.k-A{background:var(--A)}.k-C{background:var(--C)}.k-G{background:var(--G)}.k-T{background:var(--T)}
+.seqline{font:600 19px/1.2 ui-monospace,Consolas,monospace;letter-spacing:3px;word-break:break-all}
+.sA{color:var(--A)}.sC{color:var(--C)}.sG{color:var(--G)}.sT{color:var(--T)}
+.frag{height:9px;margin:2px 0;border-radius:3px;background:#2a3b66;position:relative;opacity:0;animation:fin .3s forwards}
+.frag i{position:absolute;right:0;top:0;bottom:0;width:10px;border-radius:3px}
+@keyframes fin{to{opacity:1}}
+.chips span{display:inline-block;background:var(--panel2);border:1px solid var(--line);border-radius:99px;padding:2px 10px;margin:2px;font-size:13px}
+.cell{display:inline-block;width:29px;text-align:center;font:600 17px ui-monospace,Consolas,monospace;border-radius:5px;padding:2px 0;margin:1px}
+.cell.pick{cursor:pointer;background:var(--panel2)}.cell.pick:hover{outline:1px solid var(--accent)}
+.cell.diff{outline:2px solid var(--warn)}
+.codons{display:flex;flex-wrap:wrap;gap:6px}
+.codon{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:3px 7px;text-align:center;font-family:ui-monospace,Consolas,monospace}
+.codon small{display:block;color:var(--muted);font-family:system-ui;font-size:11px}
+.codon.hot{border-color:var(--warn)}
+.dots{display:flex;gap:6px;margin-bottom:6px}.dots i{width:10px;height:10px;border-radius:50%;background:var(--line)}.dots i.on{background:var(--accent)}.dots i.ok{background:var(--good)}
+</style></head><body>
+<header class="top"><a href="index.html">← All labs</a><h1>Sequencing Lab 1 · The Sickle Cell Gene</h1></header>
+<div class="wrap" id="app"></div>
+<script src="shared.js"></script>
+<script>
+const NORM='GTGCACCTGACTCCTGAGGAGAAG', SICK='GTGCACCTGACTCCTGTGGAGAAG', SNP=17;
+const STAGES=['Briefing','Sanger','Read gels','Compare','Protein','Diagnose','Complete'];
+const BASES=['A','C','G','T'];
+const CODE='FFLLSSSSYY**CC*WLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG';
+const AA3={F:'Phe',L:'Leu',S:'Ser',Y:'Tyr','*':'Stop',C:'Cys',W:'Trp',P:'Pro',H:'His',Q:'Gln',R:'Arg',I:'Ile',M:'Met',T:'Thr',N:'Asn',K:'Lys',V:'Val',A:'Ala',D:'Asp',E:'Glu',G:'Gly'};
+const tr=c=>AA3[CODE[16*'TCAG'.indexOf(c[0])+4*'TCAG'.indexOf(c[1])+'TCAG'.indexOf(c[2])]];
+let S;
+function newState(){S={stage:0,added:new Set(),read:{1:'',2:''},cur:1,diag:{},pi:0};}
+newState();
+const SEQ={1:NORM,2:SICK};
+const go=n=>{S.stage=n;render();window.scrollTo(0,0);};
+function render(){$('#app').innerHTML=stepperHTML(STAGES,S.stage)+'<div id="stage"></div>';[s0,s1,s2,s3,s4,s5,s6][S.stage]();fixImgs();}
+const keyHTML='<div class="key small">Dye colours: <span class="k-A">A</span><span class="k-C">C</span><span class="k-G">G</span><span class="k-T">T</span></div>';
+const col=b=>`<span class="s${b}">${b}</span>`;
+const colSeq=s=>[...s].map(col).join('');
+
+function s0(){
+  $('#stage').innerHTML=`<div class="two-col half"><div class="card"><h2>Sickle cell or not?</h2>
+  <p>Sickle cell anaemia is caused by a change in the <b>HBB gene</b>, which codes for part of haemoglobin, the protein that carries oxygen in red blood cells.</p>
+  <p>You have DNA from the HBB gene of a healthy reference sample and from a patient with sickle cell anaemia. Use <b>Sanger sequencing</b> to read both, find the difference, then diagnose three patients.</p>
+  <details class="refresher"><summary>Quick refresher: Sanger sequencing</summary><ul style="margin:6px 0">
+  <li>A primer starts DNA synthesis. Polymerase adds normal dNTPs.</li>
+  <li>Some <b>ddNTPs</b> (each with its own dye) stop the strand when added.</li>
+  <li>That makes fragments ending at every position. Gel electrophoresis sorts them by length.</li>
+  <li>Read from the <b>shortest fragment (bottom)</b> upward to read the new strand 5′→3′.</li></ul></details>
+  <button class="btn primary" onclick="go(1)">Start sequencing →</button></div>
+  <div class="card">${IMGT('scenes/blood_smear.png','Normal and sickled red blood cells',{cls:'wide',hue:350})}<p class="small muted" style="margin:8px 0 0">Normal red blood cells are round discs. In sickle cell anaemia some bend into crescents and block small blood vessels.</p></div></div>`;
+}
+
+function s1(){
+  const items=[['tmp','Template DNA','The HBB gene to sequence'],['pri','Primer','Short piece that starts copying'],['pol','DNA polymerase','Builds the new strand'],['dn','dNTPs (A, C, G, T)','Normal building blocks'],['dd','Fluorescent ddNTPs','Dye-labelled; stop the strand']];
+  $('#stage').innerHTML=`<div class="two-col half"><div class="card"><h2>Set up the Sanger reaction</h2>
+  <p class="muted small" style="margin:0 0 8px">Add all five ingredients to the tube (sample 1: reference gene).</p>
+  <div class="row">${items.map(i=>`<button class="btn" data-i="${i[0]}" title="${i[2]}">${i[1]}</button>`).join('')}</div>
+  <p class="small muted" id="desc" style="margin:8px 0">Hover an ingredient to see its role.</p>
+  <div class="callout">🧪 Tube contains: <span class="chips" id="chips"></span></div>
+  <button class="btn primary" id="run" disabled>Run PCR cycles</button></div>
+  <div class="card" id="fr"><p class="muted">Fragments will appear here once the reaction runs.</p></div></div>`;
+  const upd=()=>{$('#chips').innerHTML=[...S.added].map(k=>`<span>${items.find(i=>i[0]===k)[1]}</span>`).join('')||'<span>empty</span>';$('#run').disabled=S.added.size<5;};
+  $$('[data-i]').forEach(b=>{b.onclick=()=>{S.added.add(b.dataset.i);b.disabled=true;upd();};b.onmouseenter=()=>$('#desc').textContent=b.title;});
+  upd();
+  $('#run').onclick=()=>{
+    $('#run').disabled=true;SFX.process(2);
+    let h='<p style="margin:0 0 6px"><b>Fragments made.</b> Each strand stopped when a ddNTP was added by chance, so there is a fragment ending at every position:</p>';
+    for(let n=1;n<=24;n++)h+=`<div class="frag" style="width:${20+n/24*80}%;animation-delay:${n*60}ms"><i style="background:var(--${NORM[n-1]})"></i></div>`;
+    h+=`<p class="small muted" style="margin:6px 0">Coloured end = the ddNTP that stopped the strand.</p>${keyHTML}<button class="btn primary" id="gel" style="margin-top:8px">Load onto gel →</button>`;
+    $('#fr').innerHTML=h;setTimeout(()=>SFX.done(),1500);$('#gel').onclick=()=>go(2);
+  };
+}
+
+function sangerGel(seq,o={}){
+  const step=o.step||13,start=o.start||1,end=o.end||seq.length,n=end-start+1,H=n*step+16;
+  let h='<div class="gel sg"><div class="gel-inner">';
+  BASES.forEach(b=>{
+    h+=`<div class="lane"><div class="lane-label" style="font-size:16px;font-weight:700;color:var(--${b});height:26px">${b}</div><div class="well"></div><div class="lane-body" style="height:${H}px">`;
+    for(let p=start;p<=end;p++){
+      const bs=o.bands?o.bands(p):[[seq[p-1],0]];
+      bs.forEach(([bb,faint])=>{ if(bb===b)h+=`<div class="band b-${b} ${faint?'faint':''}" data-pos="${p}" data-base="${b}" style="top:${8+(end-p)*step}px"></div>`; });
+      if(b==='A'&&o.numbers!==false)h+=`<div class="posn" style="top:${8+(end-p)*step+4}px">${p}</div>`;
+    }
+    h+='</div></div>';
+  });
+  return h+'</div></div>';
+}
+
+function s2(){
+  const k=S.cur,seq=SEQ[k],full=S.read[k].length===24;
+  $('#stage').innerHTML=`<div class="two-col w340" style="grid-template-columns:330px 1fr"><div class="card"><h2 style="margin:0 0 4px">Sample ${k}: ${k===1?'reference':'patient'}</h2>${sangerGel(seq)}</div>
+  <div class="card"><div class="row"><button class="btn ${k===1?'primary':''}" data-t="1">Sample 1: reference</button><button class="btn ${k===2?'primary':''}" data-t="2" ${S.read[1].length<24?'disabled':''}>Sample 2: patient</button></div>
+   <p style="margin:8px 0 4px">Start at the <b>smallest fragment (bottom)</b> and click each band in order, moving up. Each colour is a base.</p>${keyHTML}
+   <p class="muted small" style="margin:10px 0 2px">New strand, 5′ → 3′</p><div class="seqline" id="out"></div>
+   <div id="msg"></div>
+   <div class="row" style="margin-top:8px"><button class="btn" id="hint">Hint</button><button class="btn" id="auto" style="display:none">Auto-read (software)</button></div>
+   <div id="tmpl"></div>
+   <p style="margin:10px 0 0"><button class="btn primary" id="next2" style="display:none">Read the patient's gel →</button><button class="btn primary" id="cont" style="display:none">Compare the sequences →</button></p></div></div>`;
+  $$('[data-t]').forEach(b=>b.onclick=()=>{S.cur=+b.dataset.t;render();});
+  const out=()=>{
+    const r=S.read[k];$('#out').innerHTML=colSeq(r)+'<span class="muted">'+'·'.repeat(24-r.length)+'</span>';
+    $$('.band').forEach(b=>b.classList.toggle('read',+b.dataset.pos<=r.length));
+    if(r.length===24){
+      const comp=[...r].map(c=>({A:'T',C:'G',G:'C',T:'A'}[c])).join('');
+      $('#tmpl').innerHTML=`<div class="callout good" style="margin:8px 0 0">Sequence read. The template strand it was copied from is the <b>complement</b>:<div class="seqline" style="font-size:14px">3′ ${colSeq(comp)} 5′</div>The new strand matches the <b>coding</b> strand, so you can translate it directly.</div>`;
+      $('#hint').style.display='none';
+    }
+    $('#auto').style.display=(k===2&&S.read[1].length===24&&r.length<24)?'':'none';
+    $('#next2').style.display=(k===1&&r.length===24)?'':'none';
+    $('#cont').style.display=(S.read[1].length===24&&S.read[2].length===24)?'':'none';
+  };
+  $$('.band').forEach(b=>b.onclick=()=>{
+    const r=S.read[k];if(r.length===24)return;
+    if(+b.dataset.pos===r.length+1){S.read[k]+=b.dataset.base;SFX.base(b.dataset.base);out();}
+    else{Score.miss();b.classList.add('shake');setTimeout(()=>b.classList.remove('shake'),400);$('#msg').innerHTML='<div class="callout warn" style="margin:8px 0 0">The next band to read is the one just above the last you clicked. Go one at a time from the bottom.</div>';}
+  });
+  $('#hint').onclick=()=>{const n=S.read[k].length+1;const b=$(`.band[data-pos="${n}"]`);if(b){b.classList.add('hint');setTimeout(()=>b.classList.remove('hint'),1800);}};
+  $('#auto').onclick=()=>{S.read[2]=SICK;SFX.done();render();};
+  $('#next2').onclick=()=>{S.cur=2;render();};
+  $('#cont').onclick=()=>go(3);
+  out();
+}
+
+function s3(){
+  const cells=(s,pick)=>[...s].map((b,i)=>`<span class="cell s${b} ${pick?'pick':''}" data-p="${i+1}">${b}</span>`).join('');
+  $('#stage').innerHTML=`<div class="card"><h2>Compare the sequences</h2>
+  <p>Sequences aligned. One base differs. <b>Click the position that is different.</b></p>
+  <div style="overflow-x:auto"><div style="min-width:740px"><span class="small muted">Reference</span><br>${cells(NORM)}<br><span class="small muted">Patient</span><br>${cells(SICK,true)}</div></div>
+  <div id="msg"></div></div>`;
+  $$('.cell.pick').forEach(c=>c.onclick=()=>{
+    if(+c.dataset.p!==SNP){Score.miss();c.classList.add('shake');$('#msg').innerHTML='<div class="callout warn">Compare that position in both rows. Do they differ?</div>';return;}
+    SFX.good();
+    $$('[data-p="'+SNP+'"]').forEach(x=>x.classList.add('diff'));
+    $('#msg').innerHTML=`<div class="callout good">Position 17: <b>A → T</b>. What do we call a one-base difference like this?</div>
+    <div class="row" id="q">${['Single nucleotide polymorphism (SNP)','Deletion','Insertion'].map((t,i)=>`<button class="btn" data-a="${i}">${t}</button>`).join('')}</div><div id="fb"></div>`;
+    $$('[data-a]').forEach(b=>b.onclick=()=>{
+      if(b.dataset.a==='0'){SFX.good();$('#fb').innerHTML='<div class="callout good">Yes. A SNP is a single base substitution: same length, one base swapped. This is the HBB sickle cell SNP.</div><button class="btn primary" id="n">See what it does to the protein →</button>';$('#n').onclick=()=>go(4);}
+      else{Score.miss();$('#fb').innerHTML='<div class="callout warn">The sequences are the same length, and a base was swapped, not added or removed.</div>';}
+    });
+  });
+}
+
+function s4(){
+  const cod=s=>s.match(/.{3}/g);
+  const row=(s,label)=>`<p class="muted small" style="margin:6px 0 2px">${label}</p><div class="codons">${cod(s).map((c,i)=>`<div class="codon ${i===5?'hot':''}">${colSeq(c)}<small>${i===5?'codon 6':'&nbsp;'}</small><small>${i===5?'?':tr(c)}</small></div>`).join('')}</div>`;
+  const opts=Object.entries(AA3).filter(([k])=>k!=='*').map(([k,v])=>`<option>${v}</option>`).join('');
+  $('#stage').innerHTML=`<div class="two-col half"><div class="card"><h2>What does the SNP change?</h2>
+  <p class="small" style="margin:0">Split into codons and translate with the genetic code. Work out codon 6 in each.</p>
+  ${row(NORM,'Reference')}${row(SICK,'Patient')}
+  <div class="row" style="margin:12px 0">GAG → <select id="a1"><option value="">?</option>${opts}</select> GTG → <select id="a2"><option value="">?</option>${opts}</select> <button class="btn primary" id="chk">Check</button></div>
+  <details class="refresher"><summary>Codon table</summary>${codeTable()}</details>
+  <div id="msg"></div></div>
+  <div class="card" id="rbcbox"><p class="muted">The effect on red blood cells appears here once you have the right amino acids.</p></div></div>`;
+  $('#chk').onclick=()=>{
+    const a=$('#a1').value,b=$('#a2').value;
+    if(a===tr('GAG')&&b===tr('GTG')){
+      SFX.good();
+      $('#msg').innerHTML=`<div class="callout good" style="margin:0">Glutamic acid (Glu, polar) is replaced by valine (Val, hydrophobic).</div>`;
+      $('#rbcbox').innerHTML=`<h3 style="margin-top:0">Effect on red blood cells</h3>
+      <div class="row"><button class="btn primary" id="o2">Oxygen: high</button><button class="btn" id="o1">Oxygen: low</button></div>
+      <div id="rbc"></div><p class="small muted" style="margin:6px 0">Mutant haemoglobin (HbS) sticks together into long fibres when oxygen is low, bending the cell into a sickle shape. Sickled cells block small vessels and break easily.</p>
+      <button class="btn primary" id="nx">Diagnose patients →</button>`;
+      const draw=low=>{$('#rbc').innerHTML=rbcSVG(low);$('#o2').classList.toggle('primary',!low);$('#o1').classList.toggle('primary',low);if(low)SFX.bad();};
+      $('#o2').onclick=()=>draw(false);$('#o1').onclick=()=>draw(true);draw(false);$('#nx').onclick=()=>go(5);
+    }else{Score.miss();$('#msg').innerHTML='<div class="callout warn" style="margin:0">Not quite. Use the codon table: GAG and GTG.</div>';}
+  };
+}
+function codeTable(){
+  let h='<table class="nb" style="margin-top:6px"><tr><th>1st\\2nd</th>'+[...'TCAG'].map(b=>`<th>${b}</th>`).join('')+'</tr>';
+  for(const a of 'TCAG'){h+=`<tr><td><b>${a}</b></td>`;for(const b of 'TCAG'){h+='<td style="font-size:11px">'+[...'TCAG'].map(c=>`${a+b+c} ${tr(a+b+c)}`).join('<br>')+'</td>';}h+='</tr>';}
+  return h+'</table>';
+}
+function rbcSVG(low){
+  const cell=(x,hbs)=>{
+    const sick=hbs&&low;
+    return sick?`<g transform="translate(${x},40) rotate(${(x%3)*25-20})"><path d="M-30 -8 Q0 -42 30 -5 Q5 -19 -30 -8Z M-30 -8 Q-5 22 30 -5 Q7 5 -30 -8Z" fill="#a1182c" stroke="#e24a62"/></g>`
+    :`<g transform="translate(${x},40)"><ellipse rx="28" ry="26" fill="#c1273d"/><ellipse rx="12" ry="10" fill="#8c1a2c"/></g>`;
+  };
+  const xs=[40,120,200,280,360];
+  return `<svg viewBox="0 0 400 170" style="width:100%;max-width:420px"><text x="4" y="12" fill="#9fb0d0" font-size="12">Normal (HbA / HbA)</text><g transform="translate(0,6)">${xs.map(x=>cell(x,false)).join('')}</g>
+  <g transform="translate(0,84)"><text x="4" y="8" fill="#9fb0d0" font-size="12">Sickle cell (HbS / HbS)</text><g transform="translate(0,6)">${xs.map(x=>cell(x,true)).join('')}</g></g></svg>`;
+}
+
+const PAT=[
+ {id:'p1',name:'Amara, 8',sub:'Severe bone pain, anaemia.',img:'people/patient_amara.png',hue:300,g:'SS'},
+ {id:'p2',name:'Luis, 24',sub:'Healthy. His mum has sickle cell disease.',img:'people/patient_luis.png',hue:180,g:'AS'},
+ {id:'p3',name:'Ben, 5',sub:'Healthy. Routine screening.',img:'people/patient_ben.png',hue:90,g:'AA'}];
+function patBands(g){return p=>{
+  if(p!==SNP)return [[NORM[p-1],0]];
+  return g==='AA'?[['A',0]]:g==='SS'?[['T',0]]:[['A',1],['T',1]];};}
+function s5(){
+  const p=PAT[S.pi];
+  $('#stage').innerHTML=`<div class="card"><div class="dots">${PAT.map((q,i)=>`<i class="${S.diag[q.id]?'ok':i===S.pi?'on':''}"></i>`).join('')}</div>
+  <h2 style="margin:0 0 4px">Diagnose patient ${S.pi+1} of 3</h2>
+  <p class="small muted" style="margin:0 0 8px">Gels show positions 13–21 of HBB. Position 17 is the SNP: <b>A</b> = normal allele, <b>T</b> = sickle allele. Someone with both alleles shows both bands.</p>
+  <div class="two-col" style="grid-template-columns:150px 260px 1fr">
+   <div>${personCard({...p})}</div><div>${sangerGel(NORM,{start:13,end:21,step:16,bands:patBands(p.g)})}</div>
+   <div><p style="margin:0 0 6px">Genotype of <b>${p.name.split(',')[0]}</b>?</p><div class="row" style="flex-direction:column;align-items:stretch" id="opts">
+   ${[['AA','Two normal alleles (HbAA)'],['AS','One normal, one sickle allele (HbAS, carrier)'],['SS','Two sickle alleles (HbSS, sickle cell anaemia)']].map(o=>`<button class="btn" data-g="${o[0]}">${o[1]}</button>`).join('')}</div>
+   <div id="res" style="margin-top:8px"></div></div></div></div>`;
+  $$('[data-g]').forEach(b=>b.onclick=()=>{
+    if(b.dataset.g===p.g){
+      S.diag[p.id]=1;SFX.good();$$('[data-g]').forEach(x=>x.disabled=true);
+      const why={AA:'Only the A band at position 17.',AS:'Both A and T bands at position 17: heterozygous. A carrier usually has few symptoms.',SS:'Only the T band at position 17.'}[p.g];
+      const last=S.pi===PAT.length-1;
+      $('#res').innerHTML=`<div class="callout good" style="margin:0 0 8px">✓ Correct. ${why}</div><button class="btn primary" id="nxp">${last?'Finish the lab →':'Next patient →'}</button>`;
+      $('#nxp').onclick=()=>{if(last)go(6);else{S.pi++;render();}};
+    }else{Score.miss();$('#res').innerHTML='<div class="callout warn" style="margin:0">Look at position 17 only. Which bands are present?</div>';}
+  });
+}
+
+function s6(){
+  completePage($('#stage'),{id:'seq1',title:'Lab complete: sickle cell gene decoded',
+   sub:'One SNP (A→T) changes Glu to Val and causes sickle cell disease.',
+   stats:[['Sequences read',2],['SNP found','A → T, pos 17'],['Patients diagnosed',3],['Mistakes',Score.n]],
+   learned:['Read a Sanger gel from the shortest fragment upward.','Compared two sequences and found the SNP.','Translated codon 6: Glu (GAG) became Val (GTG).','Genotyped a normal patient, a carrier and a sickle cell patient from the gel.'],
+   next:{href:'sequencing_lab2.html',label:'Next: Gloamling Family Tree'},
+   replay:()=>{newState();Score.reset();render();}});
+}
+render();
+</script></body></html>

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DNA Labs · Fingerprinting and Sequencing</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+.labs{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px;margin-top:10px}
+.lab{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden;text-decoration:none;color:var(--ink);display:block;position:relative}
+.lab:hover{border-color:var(--accent);transform:translateY(-2px)}
+.lab .pb{padding:10px 14px 12px}.lab b{display:block;font-size:16px}
+.lab .wide{max-height:150px}
+.done{color:var(--good);font-size:13px;font-weight:600;margin-top:4px}
+.cat{position:absolute;top:8px;left:8px;background:#0a1020cc;border:1px solid var(--line);border-radius:99px;font-size:11px;padding:1px 9px}
+.hero{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.hero h2{margin:0;font-size:22px}
+.reset{background:none;border:0;color:var(--muted);font-size:12px;cursor:pointer;text-decoration:underline}
+</style></head><body>
+<header class="top"><h1>🧬 DNA Labs</h1></header>
+<div class="wrap">
+<div class="hero"><div><h2>Fingerprinting and Sequencing</h2><div class="muted small">Four interactive labs using STRs, SNPs and Sanger sequencing. Work through them in order or pick any.</div></div>
+<div class="small"><b id="prog"></b> <button class="reset" id="reset">reset progress</button></div></div>
+<div class="labs" id="labs"></div>
+</div>
+<script src="shared.js"></script>
+<script>
+const P=PROG.get();
+const L=[
+ ['STR fingerprinting','fp1','fingerprint_lab1.html','Lab 1 · The Gallery Burglary','Choose evidence, then rule out suspects locus by locus until the evidence convicts.','hub/fp1.png',200],
+ ['STR fingerprinting','fp2','fingerprint_lab2.html','Lab 2 · The Paternity Trial','Find the father\'s allele and settle a child support case.','hub/fp2.png',30],
+ ['Sanger sequencing','seq1','sequencing_lab1.html','Lab 3 · The Sickle Cell Gene','Sanger-sequence HBB, find the SNP and diagnose patients.','hub/seq1.png',350],
+ ['Sanger sequencing','seq2','sequencing_lab2.html','Lab 4 · The Gloamling Family Tree','Count SNPs between fictional species and build a tree.','hub/seq2.png',160]];
+$('#labs').innerHTML=L.map(l=>`<a class="lab" href="${l[2]}"><span class="cat">${l[0]}</span>${IMGT(l[5],l[3],{cls:'wide',hue:l[6]})}<div class="pb"><b>${l[3]}</b><span class="muted small">${l[4]}</span>${P[l[1]]?'<div class="done">✓ Completed</div>':''}</div></a>`).join('');
+$('#prog').textContent=L.filter(l=>P[l[1]]).length+' of 4 labs completed';
+$('#reset').onclick=()=>{if(confirm('Reset completion progress on this device?')){try{localStorage.removeItem('dnalabs')}catch(e){}location.reload();}};
+fixImgs();
+</script></body></html>

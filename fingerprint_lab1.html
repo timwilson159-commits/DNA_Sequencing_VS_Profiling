@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DNA Fingerprinting Lab 1 · The Gallery Burglary</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+.ev{display:flex;gap:10px;align-items:center;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:7px 9px;margin:6px 0}
+.ev .portrait{width:60px;height:60px;border-radius:8px;flex:none}
+.ev b{font-size:14px}
+.ev label{margin-left:auto;white-space:nowrap;cursor:pointer;font-size:14px}
+.rep{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
+@media(max-width:800px){.rep{grid-template-columns:1fr}}
+.plan{width:100%;max-width:380px}
+.plan .zone rect{fill:#1a2540;stroke:#2a3756;cursor:pointer}
+.plan .zone:hover rect{stroke:var(--accent)}
+.plan .zone.on rect{fill:#1d3f57;stroke:var(--accent);stroke-width:2}
+.plan .zone text{fill:#e8eefc;font-size:12px;pointer-events:none}
+.plan .zone circle{fill:var(--warn)}
+.plan .zone text.bd{fill:#111;font-weight:700;font-size:11px}
+.tl td{padding:3px 8px;text-align:left;font-size:13px}
+</style></head><body>
+<header class="top"><a href="index.html">← All labs</a><h1>Fingerprinting Lab 1 · The Gallery Burglary</h1></header>
+<div class="wrap" id="app"></div>
+<script src="shared.js"></script>
+<script>
+const SUS=[
+ {id:0,name:'Marcus Reid',sub:'Ex-employee, fired two weeks ago',img:'people/suspect_marcus.png',hue:15},
+ {id:1,name:'Priya Nair',sub:'Courier, delivered a parcel that day',img:'people/suspect_priya.png',hue:290},
+ {id:2,name:'Tom Gallagher',sub:'Neighbour, complained about noise',img:'people/suspect_tom.png',hue:120},
+ {id:3,name:'Elena Vasquez',sub:'Former business partner',img:'people/suspect_elena.png',hue:340},
+ {id:4,name:'Jamal Okoye',sub:'Art student seen near the building',img:'people/suspect_jamal.png',hue:200},
+ {id:5,name:'Sam Whitfield',sub:'Night security guard',img:'people/suspect_sam.png',hue:50}
+];
+const STAGES=['Briefing','Crime scene','Make profiles','Lab report','Analyse','Court','Complete'];
+const THRESH=1e-6,BUDGET=5;
+const ZONES={
+ garden:{name:'Garden bed (outside west wall)',x:10,y:70,w:100,h:210,txt:'Soft, muddy soil beneath the broken window. Overnight rain began at 3 am.'},
+ window:{name:'Broken window and sill',x:128,y:70,w:80,h:210,txt:'The point of entry. Glass on both sides of the sill. The first officer on scene (02:31) leaned on the frame.'},
+ gallery:{name:'Gallery floor',x:214,y:70,w:180,h:210,txt:'Where "The Blue Heron" hung. Busy during the day: dozens of visitors, cleaned at 6 pm.'},
+ office:{name:'Office and guard desk',x:400,y:70,w:112,h:210,txt:'Staff area. Used all week by the owner and the night guard.'},
+ alley:{name:'Back alley',x:128,y:8,w:384,h:54,txt:'Narrow lane behind the building. Bins, a back door, and passers-by at all hours.'}
+};
+/* kind: perp = usable offender DNA | owner | guard | stranger | fail | contam */
+const EV=[
+ {id:'blood',zone:'window',short:'Blood',kind:'perp',title:'Blood smear on broken glass',desc:'Dark smear on a jagged shard still in the frame. Collected before the rain reached it.',img:'scenes/ev_blood.png',rep:'Strong, clean profile. Bloodstains protected from rain keep DNA well.'},
+ {id:'glove',zone:'window',short:'Glove',kind:'perp',title:'Single work glove on the inside ledge',desc:'Left-hand glove, snagged on glass as the thief climbed in. Worn thin.',img:'scenes/ev_glove.png',rep:'Skin cells and sweat inside the lining gave a good profile (wearer DNA).'},
+ {id:'sill',zone:'window',short:'Sill',kind:'contam',title:'Second blood drop on the sill',desc:'Small drop on the window sill. The first officer rested a bare hand next to it before it was swabbed.',img:'scenes/ev_sill.png',rep:'Mixed profile: the officer\'s DNA is also present. Contamination makes it unusable as evidence.'},
+ {id:'crowbar',zone:'garden',short:'Crowbar',kind:'perp',title:'Crowbar in the garden bed',desc:'Steel bar with a taped handle, lying partly in the mud. Used to force the shutters.',img:'scenes/ev_crowbar.png',rep:'Touch DNA from the taped handle gave a usable profile, and the tape protected it from rain.'},
+ {id:'footprint',zone:'garden',short:'Footprint',kind:'fail',title:'Muddy boot print',desc:'A clear sole pattern pressed into the soil under the window.',img:'scenes/ev_footprint.png',rep:'A footprint contains no DNA. It is useful for matching shoes, but it is not a DNA sample.'},
+ {id:'bottle',zone:'alley',short:'Bottle',kind:'perp',title:'Drink bottle near the back door',desc:'Plastic bottle, cap off, dropped a few steps from the alley exit and still dry underneath.',img:'scenes/ev_bottle.png',rep:'Saliva on the rim gave a clean profile.'},
+ {id:'butt',zone:'alley',short:'Cig butt',kind:'stranger',title:'Cigarette butt on the pavement',desc:'Flattened and sun-bleached. The alley is used by dozens of people.',img:'scenes/ev_butt.png',rep:'A profile was recovered, but it matches nobody in the case. It is almost certainly a passer-by and has no link to the break-in.'},
+ {id:'tissue',zone:'alley',short:'Tissue',kind:'fail',title:'Blood-stained tissue in an open bin',desc:'Found at 9 am, soaked through after hours of rain.',img:'scenes/ev_tissue.png',rep:'Rain and bacteria degraded the DNA. The gel showed only a smear: no usable profile.'},
+ {id:'hair',zone:'gallery',short:'Hair',kind:'fail',title:'Single hair on the gallery floor',desc:'Long dark hair lying near the empty frame. No root attached.',img:'scenes/ev_hair.png',rep:'A hair shaft with no root has almost no nuclear DNA, which STR typing needs. No usable profile.'},
+ {id:'print',zone:'gallery',short:'Fingerprint',kind:'fail',title:'Fingerprint on the display case',desc:'A smudged print on the glass beside the painting.',img:'scenes/ev_print.png',rep:'Ridge patterns are a different technique. The smudge also left too little DNA for STR typing.'},
+ {id:'mug',zone:'office',short:'Owner mug',kind:'owner',title:'Owner\'s coffee mug',desc:'On the desk in the gallery office. Ms Hargrove was at home that night.',img:'scenes/ev_mug.png',rep:'Profile belongs to the gallery owner, not the offender. Lab slot wasted.'},
+ {id:'cup',zone:'office',short:'Guard cup',kind:'guard',title:'Night guard\'s cup at the guard desk',desc:'Half-full cup next to the CCTV monitors.',img:'scenes/ev_cup.png',rep:'Profile matches the night guard, Sam Whitfield. But it is his own cup at his own desk, so it proves nothing about the break-in.'}
+];
+let C,S;
+
+function newCase(){
+  for(;;){
+    const culprit=Math.floor(Math.random()*6);
+    const culp=LOCI.map(randGeno);
+    let p=1;for(let i=0;i<5;i++)p*=genoFreq(LOCI[i],culp[i]);
+    if(p>1e-6)continue;
+    const ms=shuffle([0,1,2,3,4]);let k=0;
+    const geno={};
+    for(let s=0;s<6;s++){
+      if(s===culprit){geno[s]=culp.map(g=>g.slice());continue;}
+      const m=ms[k++];
+      geno[s]=LOCI.map((L,j)=>{
+        const c=culp[j];
+        if(j<m)return c.slice();
+        if(j===m){const keep=c[Math.random()<.5?0:1];let o;do{o=pickAllele(L)}while(c.includes(o));return sortG([keep,o]);}
+        let g;do{g=randGeno(L)}while(sameG(g,c));return g;
+      });
+    }
+    return {culprit,culp,geno};
+  }
+}
+function newState(){C=newCase();S={stage:0,sent:new Set(),zone:'window',locus:0,pool:[0,1,2,3,4,5],log:[],submitted:false,checked:new Set(),out:{}};}
+newState();
+
+function rmp(n){let p=1;for(let i=0;i<n;i++)p*=genoFreq(LOCI[i],C.culp[i]);return p;}
+function render(){
+  $('#app').innerHTML=stepperHTML(STAGES,S.stage)+'<div id="stage"></div>';
+  [stage0,stage1,stage2,stageReport,stage3,stage4,stage6][S.stage]();
+  fixImgs();
+}
+const go=n=>{S.stage=n;render();window.scrollTo(0,0);};
+
+/* ---- 0 Briefing ---- */
+function stage0(){
+  $('#stage').innerHTML=`<div class="two-col half"><div class="card"><h2>The Hargrove Gallery Burglary</h2>
+  <p style="margin:0 0 8px">Overnight, someone broke into the Hargrove Gallery and stole a painting worth <b>$2 million</b>. The thief forced the shutters, climbed through the west window, took the painting and left by the back alley. They cut themselves on the glass. Police have <b>six suspects</b> and no confession.</p>
+  <p style="margin:0 0 8px">Decide what evidence is worth testing, build <b>STR</b> profiles, <b>rule suspects out</b> locus by locus, and only accuse someone when the evidence is strong enough to convict.</p>
+  <div class="callout warn" style="margin:8px 0"><b>Think like a forensic officer.</b> Most items at a scene will not help. Ask: <i>Whose DNA is it likely to be? Was it exposed to rain, handling or crowds? Is it even DNA?</i> The lab can process only <b>${BUDGET} items</b>.</div>
+  <details class="refresher"><summary>Quick refresher</summary>
+  <ul style="margin:6px 0"><li>An STR is a short DNA sequence repeated head to tail (e.g. GATA GATA GATA).</li>
+  <li>People differ in the <b>number of repeats</b>. You inherit 2 alleles per locus, so up to 2 bands.</li>
+  <li>PCR copies the STR. On the gel, <b>shorter fragments travel further</b>.</li>
+  <li>A match needs every band to line up. The more loci that match, the rarer the profile.</li></ul></details>
+  <button class="btn primary" onclick="go(1)">Walk the crime scene →</button></div>
+  <div class="card">${IMGT('scenes/gallery_window.png','Broken gallery window',{cls:'wide',hue:200})}
+  <table class="nb tl" style="margin-top:10px"><tr><td><b>02:14</b></td><td>Alarm triggered at the rear of the gallery.</td></tr>
+  <tr><td><b>02:31</b></td><td>First officer finds the west window smashed and <i>The Blue Heron</i> gone.</td></tr>
+  <tr><td><b>03:00–05:00</b></td><td>Steady rain. Outdoor items are exposed.</td></tr>
+  <tr><td><b>09:00</b></td><td>Forensic team begins a full sweep. Staff on site that night: the night guard. Owner Ms Hargrove was at home.</td></tr></table></div></div>`;
+}
+
+/* ---- 1 Crime scene ---- */
+function planSVG(){
+  const z=Object.entries(ZONES).map(([k,v])=>{
+    const n=EV.filter(e=>e.zone===k&&S.sent.has(e.id)).length;
+    return `<g class="zone ${S.zone===k?'on':''}" data-z="${k}"><rect x="${v.x}" y="${v.y}" width="${v.w}" height="${v.h}" rx="6"/><text x="${v.x+v.w/2}" y="${v.y+v.h/2}" text-anchor="middle">${v.name.split(' (')[0].split(' and ')[0]}</text>${n?`<circle cx="${v.x+v.w-10}" cy="${v.y+12}" r="10"/><text class="bd" x="${v.x+v.w-10}" y="${v.y+16}" text-anchor="middle">${n}</text>`:''}</g>`;
+  }).join('');
+  return `<svg viewBox="0 0 520 290" class="plan"><rect x="120" y="64" width="400" height="220" fill="none" stroke="#4a5675" stroke-width="3"/>${z}</svg>`;
+}
+function stage1(){
+  const z=ZONES[S.zone],items=EV.filter(e=>e.zone===S.zone),used=S.sent.size;
+  $('#stage').innerHTML=`<div class="two-col w380"><div class="card"><h2>Crime scene</h2>
+  <p class="muted small" style="margin:0 0 6px">Click a zone to search it. Tick items to send to the lab. Nothing is ticked for you.</p>
+  ${planSVG()}
+  <div class="callout" style="margin:8px 0"><b>Lab slots: ${used} / ${BUDGET}</b>${used?' · '+[...S.sent].map(id=>EV.find(e=>e.id===id).short).join(', '):''}</div>
+  <button class="btn primary" id="go" ${used?'':'disabled'}>Send ${used||''} item${used===1?'':'s'} to the lab →</button></div>
+  <div class="card"><h3 style="margin-top:0">${z.name}</h3><p class="small muted" style="margin:0 0 4px">${z.txt}</p>
+  ${items.map(e=>`<div class="ev">${IMGT(e.img,e.title,{hue:30})}<div><b>${e.title}</b><div class="muted small">${e.desc}</div></div>
+  <label><input type="checkbox" data-ev="${e.id}" ${S.sent.has(e.id)?'checked':''}> Send</label></div>`).join('')}</div></div>`;
+  $$('[data-z]').forEach(g=>g.onclick=()=>{S.zone=g.dataset.z;render();});
+  $$('[data-ev]').forEach(c=>c.onchange=()=>{
+    if(c.checked){if(S.sent.size>=BUDGET){c.checked=false;toast('Lab is full. Untick something first.','bad');return;}S.sent.add(c.dataset.ev);SFX.pick();}
+    else{S.sent.delete(c.dataset.ev);SFX.pick();}
+    render();});
+  $('#go').onclick=()=>go(2);
+}
+
+/* ---- 2 Make profiles ---- */
+function stage2(){
+  $('#stage').innerHTML=`<div class="card"><h2>Collect suspect swabs and make the profiles</h2>
+  <div class="grid6">${SUS.map(s=>personCard({...s,sub:''})).join('')}</div>
+  <p class="muted small" style="margin:8px 0 0">Cheek swabs from all six suspects go through the same steps as the ${S.sent.size} evidence item${S.sent.size>1?'s':''}.</p>
+  <div id="pipe"></div></div>`;
+  runPipeline($('#pipe'),[
+   {icon:'🧪',title:'Extract DNA',text:'Break open cells and purify the DNA from every sample.',btn:'Extract'},
+   {icon:'🧬',title:'Amplify STRs with PCR',text:'Primers flank each STR locus, so millions of copies are made.',btn:'Run PCR'},
+   {icon:'⚡',title:'Separate by size',text:'Fragments are pulled through a gel; short ones move furthest.',btn:'Run gel'}
+  ],()=>{const b=document.createElement('p');b.innerHTML='<button class="btn primary">See the lab report →</button>';b.firstChild.onclick=()=>go(3);$('#pipe').appendChild(b);});
+}
+
+/* ---- 3 Lab report ---- */
+const ICON={perp:'✅',owner:'⚠️',guard:'⚠️',stranger:'⚠️',fail:'❌',contam:'❌'};
+function perpItems(){return EV.filter(e=>S.sent.has(e.id)&&e.kind==='perp');}
+function stageReport(){
+  const sent=EV.filter(e=>S.sent.has(e.id)),good=perpItems();
+  $('#stage').innerHTML=`<div class="card"><h2>Lab report</h2>
+  <div class="rep">${sent.map(e=>`<div class="ev">${IMGT(e.img,e.title,{hue:30})}<div><b>${ICON[e.kind]} ${e.title}</b><div class="small">${e.rep}</div></div></div>`).join('')}</div>
+  ${good.length?`<div class="callout good"><b>${good.length} item${good.length>1?'s':''} gave the offender's profile.</b> ${good.length>1?'They all agree, which makes the evidence more reliable. ':''}Compare it with the six suspects.</div><button class="btn primary" id="n">Analyse the gels →</button>`
+  :`<div class="callout bad"><b>No usable offender profile.</b> Nothing you sent can identify the thief. Go back to the scene, rethink what to collect, and try again.</div><button class="btn primary" id="back">← Back to the crime scene</button>`}</div>`;
+  if(good.length){SFX.good();$('#n').onclick=()=>go(4);}else{SFX.bad();$('#back').onclick=()=>{S.sent=new Set();go(1);};}
+}
+
+/* ---- 4 Analyse ---- */
+function stage3(){
+  const L=LOCI[S.locus];
+  const lanes=[];
+  perpItems().forEach(e=>lanes.push({id:'e_'+e.id,label:e.short+'<br>(evidence)',alleles:C.culp[S.locus],cls:'evidence'}));
+  S.pool.forEach(id=>lanes.push({id:'s'+id,label:SUS[id].name.split(' ')[0],alleles:C.geno[id][S.locus],cls:'suspect',
+    foot:`<label class="chk"><input type="checkbox" data-s="${id}" ${S.checked.has(id)?'checked':''}> Match</label>`}));
+  $('#stage').innerHTML=`<div class="two-col w340"><div class="card">
+   <h2 style="margin:0">Locus ${S.locus+1} of 8: ${L.name}</h2>
+   <p class="small muted" style="margin:0 0 6px">Tick every suspect whose bands <b>all</b> line up with the evidence. Hover over the gel for a ruler line.</p>
+   <div id="gelbox">${gelHTML(L,lanes,{h:230})}</div></div>
+   <div><div class="card"><div class="row"><button class="btn primary" id="sub">Submit this locus</button><button class="btn good" id="next" style="display:none">${S.locus<7?'Next locus →':'Finished'}</button></div><div id="msg"></div></div>
+   <div class="card"><h3 style="margin-top:0">Lab notebook</h3><div id="nb"></div></div>
+   <div class="card"><div id="rm"></div><button class="btn good" id="court" style="margin-top:8px">Take the case to court</button></div></div></div>`;
+  attachGuide($('#gelbox'));
+  $$('[data-s]').forEach(c=>c.onchange=()=>{const id=+c.dataset.s;c.checked?S.checked.add(id):S.checked.delete(id);SFX.pick();});
+  $('#sub').onclick=submitLocus;
+  $('#next').onclick=()=>{S.locus++;S.checked=new Set();S.submitted=false;render();};
+  $('#court').onclick=()=>go(5);
+  notebook();
+  if(S.submitted)lockLocus();
+}
+function lockLocus(){
+  const last=S.log[S.log.length-1];
+  $$('.lane.suspect').forEach(l=>{const id=+l.dataset.lane.slice(1);l.classList.add(last.matched.includes(id)?'match':'out');
+    $('.lane-foot',l).innerHTML=last.matched.includes(id)?'<span style="color:var(--good)">✓ match</span>':'<span style="color:var(--bad)">✗ out</span>';});
+  $('#sub').style.display='none';
+  if(S.locus<LOCI.length-1)$('#next').style.display='';
+}
+function submitLocus(){
+  const correct=S.pool.filter(id=>sameG(C.geno[id][S.locus],C.culp[S.locus]));
+  const chosen=[...S.checked];
+  const wrong=chosen.filter(i=>!correct.includes(i)),missed=correct.filter(i=>!chosen.includes(i));
+  $$('.lane').forEach(l=>l.classList.remove('flag'));
+  if(wrong.length||missed.length){
+    const msgs=[];
+    wrong.forEach(i=>{msgs.push(`<b>${SUS[i].name}</b> has a band that does not line up with the evidence.`);$(`[data-lane="s${i}"]`).classList.add('flag');});
+    missed.forEach(i=>{msgs.push(`<b>${SUS[i].name}</b> matches every evidence band.`);$(`[data-lane="s${i}"]`).classList.add('flag');});
+    Score.miss();
+    $('#msg').innerHTML='<div class="callout warn shake" style="margin-bottom:0">Check again. '+msgs.join(' ')+'</div>';return;
+  }
+  S.log.push({locus:S.locus,tested:S.pool.slice(),matched:correct});
+  const removed=S.pool.filter(i=>!correct.includes(i));
+  removed.forEach(i=>S.out[i]=S.locus);
+  S.pool=correct;S.submitted=true;
+  SFX.good();if(removed.length)setTimeout(()=>SFX.exclude(),300);
+  $('#msg').innerHTML=`<div class="callout good" style="margin-bottom:0">${removed.length?`Excluded: <b>${removed.map(i=>SUS[i].name).join(', ')}</b>. `:'Nobody excluded at this locus. '}${correct.length} suspect${correct.length>1?'s':''} still in the frame.</div>`;
+  lockLocus();notebook();
+}
+function notebook(){
+  const n=S.log.length;
+  let h='<table class="nb"><tr><th></th>'+LOCI.map((L,i)=>`<th title="${L.name}">${i+1}</th>`).join('')+'</tr>';
+  SUS.forEach(s=>{
+    h+=`<tr class="${s.id in S.out?'gone':''}"><td>${s.name.split(' ')[0]}</td>`;
+    LOCI.forEach((L,i)=>{
+      const e=S.log[i];
+      if(!e)h+='<td class="na">·</td>';
+      else if(e.matched.includes(s.id))h+='<td class="ok">✓</td>';
+      else if(e.tested.includes(s.id))h+='<td class="no">✗</td>';
+      else h+='<td class="na">–</td>';
+    });h+='</tr>';
+  });
+  $('#nb').innerHTML=h+'</table>';
+  const p=n?rmp(n):1,pct=n?Math.min(100,Math.log10(1/p)/8*100):0;
+  $('#rm').innerHTML=n?`<div class="small" style="margin:0"><b>Chance a random person matches all ${n} locus profile${n>1?'s':''}:</b> ${fmtOdds(p)}</div>
+   <div class="meter"><i style="width:${pct}%"></i><b style="left:${6/8*100}%"></b></div><div class="small muted">White line = court threshold, 1 in 1,000,000.</div>`:'<div class="muted small">Submit a locus to see how rare the profile is.</div>';
+  $('#court').disabled=!n;
+}
+
+/* ---- 5 Court ---- */
+function stage4(){
+  $('#stage').innerHTML=`<div class="card"><h2>In court: who do you accuse?</h2>
+  <div class="grid6">${SUS.map(s=>personCard(s,'pick'+(s.id in S.out?' out':''))).join('')}</div>
+  <div class="row" style="margin-top:12px"><button class="btn" onclick="go(4)">← Back to lab</button><button class="btn primary" id="acc" disabled>Present the case</button></div></div>`;
+  let pick=null;
+  $$('.pick').forEach(c=>c.onclick=()=>{$$('.pick').forEach(x=>x.classList.remove('sel'));c.classList.add('sel');pick=+c.dataset.id;$('#acc').disabled=false;});
+  $('#acc').onclick=()=>verdict(pick);
+}
+function verdict(id){
+  const n=S.log.length,p=rmp(n),name=SUS[id].name;
+  let html,acts=[{label:'Back to lab',fn:()=>go(4)}];
+  if(id!==C.culprit){
+    const bad=LOCI.findIndex((L,j)=>!sameG(C.geno[id][j],C.culp[j]));
+    html=`<h2 style="color:var(--bad)">Wrongful conviction</h2><p><b>${name}</b> is innocent. Their profile differs from the evidence at locus ${bad+1} (${LOCI[bad].name}). ${bad<n?'You had already tested that locus; it excluded them.':'You had not tested that locus yet. Testing it would have excluded them.'}</p><p>Always rule people out before you rule someone in.</p>`;
+  }else if(S.pool.length>1){
+    html=`<h2 style="color:var(--warn)">Case dismissed</h2><p>${name} matches, but so do <b>${S.pool.filter(i=>i!==id).map(i=>SUS[i].name).join(' and ')}</b> at every locus tested so far. The defence says it could be any of them. Test more loci to separate them.</p>`;
+  }else if(p>THRESH){
+    html=`<h2 style="color:var(--warn)">Not enough evidence</h2><p>${name} is the only match, but on ${n} locus${n>1?'es':''} about <b>${fmtOdds(p)}</b> people would match by chance. The defence argues coincidence. Test more loci to make the profile rarer.</p>`;
+  }else{
+    S.stage=6;render();window.scrollTo(0,0);return;
+  }
+  Score.miss();SFX.lose();
+  modal(html,acts);
+}
+
+/* ---- 6 Complete ---- */
+function stage6(){
+  const n=S.log.length,p=rmp(n);
+  completePage($('#stage'),{id:'fp1',title:`Case closed: ${esc(SUS[C.culprit].name)} convicted`,
+   sub:'You ruled out the other five suspects and proved the match beyond reasonable doubt.',
+   stats:[['Loci tested',n],['Random match chance',fmtOdds(p)],['Evidence items sent',S.sent.size],['Mistakes',Score.n]],
+   learned:['Chose evidence likely to hold the offender\'s DNA, and avoided degraded, contaminated or irrelevant items.','Read STR gels and excluded suspects whose bands did not match.','Kept testing loci until the profile was rare enough to convict.'],
+   next:{href:'fingerprint_lab2.html',label:'Next: Paternity Trial'},
+   replay:()=>{newState();Score.reset();render();}});
+}
+render();
+</script></body></html>

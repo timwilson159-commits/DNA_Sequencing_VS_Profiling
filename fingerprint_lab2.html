@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DNA Fingerprinting Lab 2 · The Paternity Trial</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+.lane[data-lane="kid"] .band{cursor:pointer}
+.lane[data-lane="kid"] .band::before{content:'';position:absolute;inset:-10px -6px}
+.lane-body.need{outline:2px solid var(--warn);animation:pulse 1.2s infinite}
+@keyframes pulse{50%{outline-color:transparent}}
+.chk input:disabled{pointer-events:none}
+</style>
+</head><body>
+<header class="top"><a href="index.html">← All labs</a><h1>Fingerprinting Lab 2 · The Paternity Trial</h1></header>
+<div class="wrap" id="app"></div>
+<script src="shared.js"></script>
+<script>
+const CAST={
+ mum:{id:'mum',name:'Tanya Brooks',sub:'Mother. Seeking child support.',img:'people/tanya.png',hue:330},
+ kid:{id:'kid',name:'Mia',sub:'Age 6.',img:'people/mia.png',hue:45},
+ dan:{id:'dan',name:'Daniel Cole',sub:'Defendant. Denies being the father.',img:'people/daniel.png',hue:210},
+ kev:{id:'kev',name:'Kevin Cole',sub:"Daniel's brother. Named by the defence.",img:'people/kevin.png',hue:140}
+};
+const STAGES=['Briefing','Samples','Make profiles','Analyse','Verdict','Complete'];
+const MUT=2,KMATCH=[0,1,4,6];
+let C,S;
+function newCase(){
+  return LOCI.map((L,j)=>{
+    const M=randGeno(L),p=pickAllele(L,M),m=M[Math.random()<.5?0:1];
+    let D,K;
+    if(j===MUT){const p0=L.alleles.includes(p-1)?p-1:p+1;D=sortG([p0,pickAllele(L,[p])]);}
+    else D=sortG([p,pickAllele(L)]);
+    if(KMATCH.includes(j))K=sortG([p,pickAllele(L)]);
+    else{const ex=[p,p-1,p+1];K=sortG([pickAllele(L,ex),pickAllele(L,ex)]);}
+    return {M,child:sortG([m,p]),m,p,D,K};
+  });
+}
+function newState(){C=newCase();S={stage:0,locus:0,log:[],picked:false,done:false};}
+newState();
+const has=(g,a)=>g.includes(a);
+function render(){
+  $('#app').innerHTML=stepperHTML(STAGES,S.stage)+'<div id="stage"></div>';
+  [st0,st1,st2,st3,st4,st5][S.stage]();fixImgs();
+}
+const go=n=>{S.stage=n;render();window.scrollTo(0,0);};
+
+function st0(){
+  $('#stage').innerHTML=`<div class="two-col half"><div class="card"><h2>Brooks v. Cole</h2>
+  <p>Tanya Brooks says <b>Daniel Cole</b> is the father of her daughter Mia and wants child support. Daniel says he has never been sure and that if anyone, it was his brother <b>Kevin</b>.</p>
+  <p>The court has ordered a DNA test. Mia inherited one allele at each STR locus from her mother and one from her father. Find the father's allele, then see who has it.</p>
+  <details class="refresher"><summary>Quick refresher</summary><ul>
+  <li>Each locus: one allele from mum, one from dad.</li>
+  <li>Child's band that is <b>not</b> in the mother = the <b>obligate paternal allele</b>. The father must carry it.</li>
+  <li>One mismatch could be a rare <b>mutation</b> (a repeat gained or lost). Two or more mismatches exclude a man.</li></ul></details>
+  <button class="btn primary" onclick="go(1)">Meet the family →</button></div>
+  <div class="card">${IMGT('scenes/courtroom.png','Family courtroom',{cls:'wide',hue:30})}</div></div>`;
+}
+function st1(){
+  $('#stage').innerHTML=`<div class="card"><h2>Four cheek swabs</h2><div class="grid" style="grid-template-columns:repeat(4,1fr)">${Object.values(CAST).map(p=>personCard(p)).join('')}</div>
+  <p style="margin-bottom:0"><button class="btn primary" onclick="go(2)">Swab everyone and continue →</button></p></div>`;
+}
+function st2(){
+  $('#stage').innerHTML=`<div class="card"><h2>Make the DNA profiles</h2><div id="pipe"></div></div>`;
+  runPipeline($('#pipe'),[
+   {icon:'🧪',title:'Extract DNA',text:'Purify DNA from all four swabs.',btn:'Extract'},
+   {icon:'🧬',title:'Amplify 8 STR loci',text:'PCR copies each STR so it can be seen.',btn:'Run PCR'},
+   {icon:'⚡',title:'Run gels',text:'One gel per locus: mother, child, Daniel, Kevin.',btn:'Run gels'}
+  ],()=>{const p=document.createElement('p');p.innerHTML='<button class="btn primary">Analyse the gels →</button>';p.firstChild.onclick=()=>go(3);$('#pipe').appendChild(p);});
+}
+function st3(){
+  const L=LOCI[S.locus],d=C[S.locus];
+  const foot=id=>`<label class="chk"><input type="checkbox" data-m="${id}" disabled> Has it</label>`;
+  const lanes=[
+    {id:'mum',label:'Mother',alleles:d.M},{id:'kid',label:'Mia',alleles:d.child,cls:'evidence'},
+    {id:'dan',label:'Daniel',alleles:d.D,foot:foot('dan')},{id:'kev',label:'Kevin',alleles:d.K,foot:foot('kev')}];
+  $('#stage').innerHTML=`<div class="two-col w340"><div class="card">
+   <h2 style="margin:0 0 4px">Locus ${S.locus+1} of 8: ${L.name}</h2>
+   <p class="small" style="margin:0 0 8px"><b>Step 1.</b> Click the band in <b>Mia's lane</b> that came from her <b>father</b> (the one Mum does not have). <b>Step 2.</b> Tick the men who have that allele.</p>
+   <div id="gelbox">${gelHTML(L,lanes,{h:240})}</div><div id="note"></div></div>
+   <div><div class="card"><div class="row"><button class="btn primary" id="sub" disabled>Check this locus</button><button class="btn good" id="next" style="display:none">${S.locus<7?'Next locus →':'See results →'}</button></div><div id="msg"></div></div>
+   <div class="card"><h3 style="margin-top:0">Lab notebook</h3><div id="nb"></div></div></div></div>`;
+  attachGuide($('#gelbox'));
+  S.picked=false;
+  $('.lane[data-lane="kid"] .lane-body').classList.add('need');
+  $$('.chk').forEach(l=>l.addEventListener('click',()=>{if(!S.picked)toast('Step 1 first: click the band in <b>Mia\'s lane</b> that came from her father.','bad');}));
+  $$('.band[data-lane="kid"]').forEach(b=>b.onclick=()=>{
+    if(S.picked||S.done)return;
+    const a=+b.dataset.allele;
+    if(a!==d.p){Score.miss();$('#msg').innerHTML=`<div class="callout warn shake" style="margin-bottom:0">That band also appears in Mum's lane, so Mia could have got it from her. Look for the band Mum <b>doesn't</b> have.</div>`;return;}
+    S.picked=true;$('.lane[data-lane="kid"] .lane-body').classList.remove('need');SFX.good();
+    $$('.band[data-lane="kid"]').forEach(x=>x.classList.add(+x.dataset.allele===d.p?'pat':'mat'));
+    $$('.band[data-lane="mum"]').forEach(x=>{if(+x.dataset.allele===d.m)x.classList.add('mat');});
+    $$('[data-m]').forEach(c=>c.disabled=false);$('#sub').disabled=false;
+    $('#msg').innerHTML=`<div class="callout good" style="margin-bottom:0">Yes: <b>${d.p} repeats</b> is the paternal allele (gold). Pink is from Mum. Now tick who has it.</div>`;
+  });
+  $('#sub').onclick=()=>{
+    const dm=has(d.D,d.p),km=has(d.K,d.p);
+    const dc=$('[data-m="dan"]').checked,kc=$('[data-m="kev"]').checked;
+    if(dc!==dm||kc!==km){Score.miss();$('#msg').innerHTML='<div class="callout warn shake" style="margin-bottom:0">Not quite. Compare each man\'s bands to the gold band. They must line up exactly.</div>';return;}
+    S.done=true;SFX.good();
+    const pi=dm?(d.D[0]===d.D[1]?1:.5)/fq(L,d.p):0;
+    S.log.push({p:d.p,dm,km,pi,idx:S.locus});
+    let note='';
+    if(S.locus===MUT)note=`<div class="callout warn" style="margin:8px 0 0"><b>Interesting.</b> Daniel's band is only <b>1 repeat</b> off Mia's paternal allele. Mutations can add or remove a repeat (about 1 in 300 per locus). One mismatch is not enough to exclude him: check more loci.</div>`;
+    $('#msg').innerHTML=`<div class="callout good" style="margin-bottom:0">Correct. Daniel: ${dm?'✓ match':'✗ mismatch'} · Kevin: ${km?'✓ match':'✗ mismatch'}</div>`;$('#note').innerHTML=note;
+    $('#sub').style.display='none';$('#next').style.display='';
+    $$('[data-m]').forEach(c=>c.disabled=true);
+    nb();
+  };
+  $('#next').onclick=()=>{S.locus++;S.done=false;if(S.locus>=8){go(4);}else render();};
+  nb();
+}
+function nb(){
+  let h='<table class="nb"><tr><th>Locus</th><th>Dad\'s allele</th><th>Daniel</th><th>Kevin</th></tr>';
+  LOCI.forEach((L,i)=>{const e=S.log[i];
+    h+=`<tr><td>${L.name}</td>`+(e?`<td>${e.p}</td><td class="${e.dm?'ok':'no'}">${e.dm?'✓':'✗'}</td><td class="${e.km?'ok':'no'}">${e.km?'✓':'✗'}</td>`:'<td class="na">·</td><td class="na">·</td><td class="na">·</td>')+'</tr>';});
+  const dmm=S.log.filter(e=>!e.dm).length,kmm=S.log.filter(e=>!e.km).length;
+  h+=`<tr><th>Mismatches</th><th></th><th>${dmm}</th><th>${kmm}</th></tr></table><p class="small muted" style="margin:6px 0 0">2+ mismatches excludes a man. 1 may be a mutation.</p>`;
+  $('#nb').innerHTML=h;
+}
+function stats(){
+  const L=S.log.filter(e=>e.dm),cpi=L.reduce((a,e)=>a*e.pi,1);
+  return {dmm:S.log.filter(e=>!e.dm).length,kmm:S.log.filter(e=>!e.km).length,cpi,prob:cpi/(cpi+1)};
+}
+function st4(){
+  const s=stats();
+  $('#stage').innerHTML=`<div class="two-col w340"><div class="card"><h2>Present your findings</h2>
+  <div class="callout" style="margin:6px 0"><b>Daniel:</b> ${s.dmm} mismatch${s.dmm===1?'':'es'}, ${8-s.dmm} matches. <b>Kevin:</b> ${s.kmm} mismatches, ${8-s.kmm} matches.</div>
+  <p class="muted small" style="margin:0 0 8px">Combined paternity index for Daniel (matching loci only): <b>${Math.round(s.cpi).toLocaleString('en-US')}</b>. With a 50% prior, probability of paternity = <b>${(s.prob*100).toFixed(2)}%</b>. The one mismatch locus is treated as a likely mutation, which labs adjust for with a mutation rate.</p>
+  <h3 style="margin-top:0">Your conclusion for the court</h3><div class="row" style="flex-direction:column;align-items:stretch" id="opts">
+   ${[['dan','Daniel is Mia\'s biological father. Child support is justified.'],['kev','Kevin is Mia\'s biological father.'],['exc','Daniel is excluded: the single mismatch proves he is not the father.'],['inc','Inconclusive. More testing is needed.']].map(o=>`<button class="btn" data-o="${o[0]}">${o[1]}</button>`).join('')}</div></div>
+  <div class="card"><h3 style="margin-top:0">Lab notebook</h3><div id="nb"></div></div></div>`;
+  nb();
+  $$('[data-o]').forEach(b=>b.onclick=()=>verdict(b.dataset.o,s));
+}
+function verdict(o,s){
+  let h;
+  if(o==='dan'){S.stage=5;render();window.scrollTo(0,0);return;}
+  else if(o==='kev')h=`<h2 style="color:var(--bad)">Not supported</h2><p>Kevin has the paternal allele at only ${8-s.kmm} of 8 loci and is excluded at ${s.kmm}. Two or more mismatches exclude a man.</p>`;
+  else if(o==='exc')h=`<h2 style="color:var(--bad)">Too hasty</h2><p>Daniel has only <b>one</b> mismatch, and it is just one repeat away from the child's allele. That pattern fits a <b>mutation</b>, not a different father. Exclusion needs 2 or more mismatches. He matches at all the other loci.</p>`;
+  else h=`<h2 style="color:var(--warn)">Overly cautious</h2><p>You have 8 loci. Daniel matches ${8-s.dmm}, Kevin is excluded at ${s.kmm}, and the paternity probability is ${(s.prob*100).toFixed(2)}%. That is conclusive.</p>`;
+  Score.miss();SFX.lose();
+  modal(h,[{label:'Reconsider'}]);
+}
+function st5(){
+  const s=stats();
+  completePage($('#stage'),{id:'fp2',title:'Judgment for Tanya Brooks',
+   sub:'The DNA shows Daniel Cole is Mia\'s father. Child support is ordered.',
+   stats:[['Loci analysed',8],['Probability of paternity',(s.prob*100).toFixed(2)+'%'],['Kevin excluded at',s.kmm+' loci'],['Mistakes',Score.n]],
+   learned:['Found the obligate paternal allele by comparing child and mother.','Recognised one mismatch as a likely mutation, not an exclusion.','Excluded Kevin using multiple mismatches.','Combined paternity indices into a probability of paternity.'],
+   next:{href:'sequencing_lab1.html',label:'Next: Sickle Cell Gene'},
+   replay:()=>{newState();Score.reset();render();}});
+}
+render();
+</script></body></html>
